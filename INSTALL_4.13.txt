@@ -1,0 +1,490 @@
+DONUT MANAGER 4.13  |  COMMANDS FOR TERMUX AND UBUNTU
+
+Existing VPS shortcut after publishing the clean code in section 2
+Use this once instead of sections 3 and 4 for a quick upgrade.
+
+TMP=$(mktemp -d) && GIT_TERMINAL_PROMPT=0 git clone --depth 1 https://github.com/NotIND/donut-manager-v413.git "$TMP/source" && bash "$TMP/source/scripts/upgrade-vps.sh"
+
+Use the original Donut_Manager_4.13.zip from this release. It contains the
+application and tests. Keep all personal data, PEM files, dashboard passwords,
+VPN credentials and backup files off GitHub, even in a private repository.
+
+Choose a path
+  Existing VPS upgrade     1, 2, 3, 4, 8
+  Direct phone upload      1, 3B, 4, 8
+  Encrypted backup only    3, 5
+  Transfer to a new VPS    3, 6, 7, 8
+  Install without data     3 on the new VPS, then 9 and 8
+
+The upgrade and migration tools support the standard 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.10, 4.11, 4.12 and 4.13
+systemd installation in ~/donut-manager with its bundled Node runtime and
+/etc/donut-vpn. Run them as the original Ubuntu SSH user with sudo access.
+Use one maintenance command at a time. Avoid changing settings or starting
+and stopping bots during a snapshot. Expect a short disconnect during
+maintenance. Do not delete or unzip over the live installation.
+
+1  |  Prepare Termux on Android
+
+Download the release ZIP to Downloads. Run the next two commands once.
+Allow the storage prompt before continuing.
+
+pkg install -y openssh git gh unzip coreutils
+termux-setup-storage
+
+Check the ZIP in the same Termux session.
+
+ZIP="$HOME/storage/downloads/Donut_Manager_4.13.zip"
+unzip -tq "$ZIP"
+
+If you want to use SCP, put the SSH keys in your private Termux home, for
+example ~/.ssh/old.pem and ~/.ssh/new.pem. Use the actual paths if different.
+Use chmod 600 on each key. Replace OLD_IP and NEW_IP with public IPv4s
+wherever shown. Verify SSH host fingerprints before accepting a new host.
+
+2  |  Upload clean code and ZIP to a new GitHub repository from Termux
+
+This publishes a new PUBLIC repository NotIND/donut-manager-v413 and tag v4.13.0.
+Only run this on the clean ZIP in Downloads. Sign in as NotIND.
+For a private deployment skip GitHub and use the direct upload in section 3B.
+It leaves existing repositories and history intact. If you choose a different
+repository name, change it in both sections 2 and 3A.
+
+gh auth status || gh auth login --hostname github.com --git-protocol https --web
+gh auth setup-git
+
+(
+  set -eu
+  ZIP="$HOME/storage/downloads/Donut_Manager_4.13.zip"
+  REPO=NotIND/donut-manager-v413
+  WORK=$(mktemp -d)
+  mkdir "$WORK/code"
+  cp "$ZIP" "$WORK/Donut_Manager_4.13.zip"
+  cd "$WORK"
+  sha256sum Donut_Manager_4.13.zip > Donut_Manager_4.13.zip.sha256
+  unzip -q Donut_Manager_4.13.zip -d code
+  cd code
+  test -f scripts/vps.py
+  test ! -e data
+  git init -b main
+  git config user.name NotIND
+  git config user.email "$(gh api user --jq .id)+NotIND@users.noreply.github.com"
+  git add -- .gitignore package.json install.sh start.sh README.md TESTING.md INSTALL_4.13.txt src public scripts tests
+  git commit -m "Donut Manager 4.13"
+  gh repo create "$REPO" --public --source=. --remote=origin --push
+  gh release create v4.13.0 ../Donut_Manager_4.13.zip ../Donut_Manager_4.13.zip.sha256 --repo "$REPO" --title "Donut Manager 4.13" --notes "Silent home recovery, Bedrock command repairs and 32 chunk AFK checks"
+)
+
+If the push succeeded and only the final release step failed, run this from
+the same Termux session, with the ZIP still in Downloads.
+
+(
+  set -eu
+  cd "$HOME/storage/downloads"
+  sha256sum Donut_Manager_4.13.zip > Donut_Manager_4.13.zip.sha256
+  gh release create v4.13.0 Donut_Manager_4.13.zip Donut_Manager_4.13.zip.sha256 -R NotIND/donut-manager-v413 --title "Donut Manager 4.13" --notes "Donut Manager 4.13 release"
+)
+
+3  |  Get the release onto a VPS
+
+Use 3A or 3B. Use the same method on a fresh target when migrating.
+If the release is already staged in ~/dm413 you can skip this section.
+
+3A  |  Clone the public GitHub repository on Ubuntu
+
+ssh -i ~/.ssh/old.pem ubuntu@OLD_IP
+
+Run on the VPS. The destination must be unused. If Git reports a missing
+repository, check that section 2 pushed the public repository successfully.
+
+cd "$HOME" && test ! -e dm413 && GIT_TERMINAL_PROMPT=0 git clone --depth 1 https://github.com/NotIND/donut-manager-v413.git dm413
+test -f "$HOME/dm413/scripts/upgrade-app.py" && echo 'Release staged'
+
+3B  |  Direct SCP upload from Termux, no GitHub login needed on the VPS
+
+scp -i ~/.ssh/old.pem ~/storage/downloads/Donut_Manager_4.13.zip ubuntu@OLD_IP:~/
+ssh -i ~/.ssh/old.pem ubuntu@OLD_IP
+
+Run on Ubuntu.
+
+command -v unzip >/dev/null || (sudo -n apt-get update && sudo -n apt-get install -y unzip gnupg python3)
+cd "$HOME" && test ! -e dm413 && unzip -tq Donut_Manager_4.13.zip && unzip -q Donut_Manager_4.13.zip -d dm413
+test -f "$HOME/dm413/scripts/vps.py" && echo 'Release staged'
+
+4  |  Upgrade in place on the existing Ubuntu VPS
+
+Check your installed version. The check-only command runs the native worker
+socket tests and the installed Java and Bedrock codec checks before copying.
+
+cd "$HOME" && grep '"version"' donut-manager/package.json
+bash "$HOME/dm413/scripts/upgrade-vps.sh" --check-only
+
+After checks pass, run the upgrade. It repeats the preflight and takes a
+private copy of the live application data under ~/donut-private.
+This is a local safety copy. It excludes root-owned VPN credentials.
+Use section 5 for a complete, encrypted migration backup.
+An encrypted export is optional. On 4.4 upgrade first to retain live timing.
+
+bash "$HOME/dm413/scripts/upgrade-vps.sh"
+
+The upgrade retains data, user settings, saved Microsoft sessions, dashboard
+password, installed dependencies and VPN files. It captures active 4.2/4.3
+profiles and retains the existing systemd boot settings. It requires only
+permission for sudo -n systemctl restart donut-manager.service. If Ubuntu
+refuses this operation, run sudo -n -l to see what the account can run.
+Full backups and fresh installations require broader administrative access. On a failed health check it attempts to roll back the old code.
+The local backup contains plaintext secrets. Keep it private.
+For an active 4.4 installation, the tool takes the last visible Total online
+value from each available worker before shutdown. This seeds the new run
+timer. Lost time from a previously restarted 4.4 process cannot be recovered.
+If you want this carryover, upgrade before restarting or stopping 4.4.
+
+If your previous installation was 4.2 or you skipped the earlier 4.3 VPN
+service update, apply that existing service fix once after the app upgrade.
+
+sudo -n bash "$HOME/donut-manager/scripts/upgrade-vpn-services.sh"
+
+Continue with section 8. If any check fails, keep the original installation,
+read the error and check the service logs in section 8. Avoid uninstall scripts.
+
+5  |  Encrypted backup while keeping the same VPS
+
+On 4.4 the old host resets in-memory counters on restart. Upgrade first if
+you want to keep the live timer on that host. For a move, section 6 captures
+active 4.4 totals directly without requiring an upgrade on the old host.
+
+Run on the existing VPS. Use a unique passphrase of at least 12 characters.
+Keep it separately. The command briefly stops the dashboard and workers for
+a consistent snapshot, verifies decryption, then restarts them. The backup
+includes accounts, auth cache, password, settings, logs, worker journals,
+VPN profiles and credentials, plus a copy of the application source.
+It omits downloaded runtimes, live sockets, dependency folders and Git history.
+
+python3 "$HOME/dm413/scripts/vps.py" backup "$HOME/dm-backup.tar.gz.gpg"
+sha256sum "$HOME/dm-backup.tar.gz.gpg"
+
+For later backups, use a new filename. Download a private copy from Termux.
+
+scp -i ~/.ssh/old.pem ubuntu@OLD_IP:dm-backup.tar.gz.gpg "$HOME/"
+sha256sum "$HOME/dm-backup.tar.gz.gpg"
+
+Compare the two hashes. Use section 6 for an actual move so the accounts
+cannot log in from both VPSs. Never put either backup in the release repo.
+
+6  |  Move to a new VPS and prevent duplicate logins
+
+First prepare the NEW VPS using 3A or 3B with new.pem and NEW_IP. Stop after
+staging the release. Leave ~/donut-manager absent on that machine.
+
+On the OLD VPS run the following. This is the cutover step. It stops bots,
+verifies an encrypted backup, then leaves the old dashboard, admin socket
+and workers disabled and the managed tunnels stopped. Keep the original VPS
+and files until the new system works.
+
+python3 "$HOME/dm413/scripts/vps.py" migrate "$HOME/dm-transfer.tar.gz.gpg" && sha256sum "$HOME/dm-transfer.tar.gz.gpg"
+
+On Termux, copy only the encrypted file. Keep the SSH keys on your phone.
+
+(
+  set -eu
+  cd "$HOME"
+  test ! -e dm-transfer.tar.gz.gpg
+  scp -i ~/.ssh/old.pem ubuntu@OLD_IP:dm-transfer.tar.gz.gpg .
+  sha256sum dm-transfer.tar.gz.gpg
+  scp -i ~/.ssh/new.pem dm-transfer.tar.gz.gpg ubuntu@NEW_IP:~/
+)
+ssh -i ~/.ssh/new.pem ubuntu@NEW_IP
+
+7  |  Restore on the NEW Ubuntu VPS
+
+Compare this hash to the one on the old VPS before restoring.
+
+sha256sum "$HOME/dm-transfer.tar.gz.gpg"
+
+Use the next block on a fresh VPS with no existing Donut Manager instance.
+If using a non-AWS VPS, enter its public IPv4 when prompted. The installer
+uses port 3000 by default. To choose another port run export PORT=YOUR_PORT
+before this block. It installs the dependencies, runs codec checks and
+enables the service and previously enabled worker slots for automatic startup.
+
+(
+  set -eu
+  cd "$HOME"
+  test ! -e donut-manager
+  test ! -e /etc/donut-vpn
+  cp -a dm413 donut-manager
+  cd donut-manager
+  python3 scripts/vps.py restore "$HOME/dm-transfer.tar.gz.gpg"
+)
+
+The restore checks the archive and hashes before installing data. It reuses
+your dashboard password, re-creates TLS for the new IP and detects the new
+network gateway. Microsoft or the VPN provider may require reauthentication.
+Verify each bot and its assigned VPN in the dashboard.
+
+If you mistyped the passphrase before any data was imported, retry with
+cd ~/donut-manager && python3 scripts/vps.py restore "$HOME/dm-transfer.tar.gz.gpg"
+
+If the installer failed after importing data, inspect the error first.
+If no dashboard unit exists, fix the reported issue and rerun the installer
+from ~/donut-manager. Once the installer is working, before starting workers,
+finish the pending restore.
+
+cd ~/donut-manager
+test -f /etc/systemd/system/donut-manager.service || bash install.sh
+python3 scripts/vps.py finish-restore
+
+To abort the move, first stop and disable the new instance if installed.
+Run the following block only on the NEW host when reverting a move.
+
+(
+  set -eu
+  sudo -n systemctl disable --now donut-manager.service donut-vpn-admin.socket
+  for i in 1 2 3 4 5; do
+    sudo -n systemctl disable --now "dmvpn-worker@$i.service"
+    sudo -n systemctl stop "dmvpn-openvpn@$i.service" "dmvpn-net@$i.service"
+  done
+)
+
+Only after the new workers are off, run this on the OLD host.
+
+python3 "$HOME/dm413/scripts/vps.py" resume-old
+
+8  |  24/7 startup and checks
+
+Run on the VPS you are keeping. Do not run this on the retired VPS.
+
+cd ~/donut-manager
+systemctl is-enabled --quiet donut-manager.service && systemctl is-enabled --quiet donut-vpn-admin.socket || sudo -n systemctl enable --now donut-manager.service donut-vpn-admin.socket
+systemctl is-enabled donut-manager.service donut-vpn-admin.socket
+systemctl is-active donut-manager.service donut-vpn-admin.socket
+systemctl list-units --all 'dmvpn-worker@*.service' 'dmvpn-openvpn@*.service' --no-pager
+systemctl show -p Environment --value donut-manager.service
+openssl x509 -in data/tls-cert.pem -noout -fingerprint -sha256
+cat data/dashboard-password
+
+Use https://YOUR_VPS_PUBLIC_IP:3000 with username admin. Use the configured
+port if different. Restrict inbound TCP 3000 and SSH to your own IP in the
+cloud firewall. Check the certificate fingerprint through trusted SSH before
+entering credentials. Keep the displayed password private.
+
+Open VPN configuration and connect only your configured slots. Start the
+bots you want running. For Bedrock sneak, enable experimental stationary
+input on a stopped 1.26.60 profile, then enable Hold sneak. You may close
+Termux or disconnect SSH. Press Stop to cancel a bot's future reconnects.
+
+Check the boot status of a configured slot, replacing 1 if necessary.
+
+systemctl is-enabled dmvpn-worker@1.service
+systemctl is-active dmvpn-net@1.service dmvpn-openvpn@1.service dmvpn-worker@1.service
+
+If an already configured slot failed, check its logs before reconnecting
+it in the dashboard. Useful commands follow.
+
+journalctl -u donut-manager.service -n 60 --no-pager
+journalctl -u 'dmvpn-worker@*.service' --since '15 minutes ago' --no-pager
+journalctl -u 'dmvpn-openvpn@*.service' --since '15 minutes ago' --no-pager
+
+To run the installed checks without logging in to Minecraft, use the
+following block from the VPS.
+
+(
+  set -eu
+  cd ~/donut-manager
+  export PATH="$PWD/.runtime/node/bin:$PATH"
+  node --test
+  node scripts/check-java-menu.js
+  node scripts/check-bedrock.js
+  python3 -B tests/vps-maintenance.py
+  python3 -B tests/vps-app.py
+  node scripts/bench-view.cjs
+)
+
+Head direction and distance checks
+
+Open Player view and press Straight to level the bot's head without changing its horizontal direction. Use left and right to turn 15 degrees and up and down to tilt 10 degrees. Keyboard arrows work with the viewer focused. Changes are saved per profile and reapplied on spawn and teleport. Dragging moves only the preview camera. Reset camera follows the bot. Clear saved direction releases the saved angle. A server can still override a turn.
+
+Save 32 under Requested render distance (chunks) and press Apply for each
+existing bot. New profiles default to 32. The upgrade keeps existing settings.
+The Java client or Bedrock client requests the saved radius when the viewer
+is closed. A 32-chunk request covers up to 512 blocks in each direction.
+The profile shows the request, any radius the server reports, the number
+of columns available at player height and the farthest such column within
+the requested square. The client checks the local setting every five seconds
+and samples columns every 15 seconds. A missing request is retried with a
+cooldown. A lower server report alone never triggers repeated requests.
+Queued and RakNet indicate local progress. Java client indicates an observed
+settings write. Check Farthest after the server has sent terrain. A single
+distant column does not mean the entire area has loaded. Simulation distance
+is a separate server setting that controls ticking. A larger view cannot
+force a server to run more farm chunks.
+
+The Bedrock input counter measures locally queued player input packets over a short period. With stationary input enabled on 1.26.60 the target is 20 per second. With stationary input off a saved head direction uses individual turn packets on changes, joins and position resets. Zero during idle time is normal. Changing the chunk radius does not change the input clock.
+
+In dense scenes the renderer reserves space for distant surfaces. Terrain outside the detailed foreground is approximate. The viewer retries missing advertised sections up to twice while active and retains a small set of out-of-order teleport columns. Server limits, undisclosed blocks and missing textures can still produce incomplete views.
+
+Bedrock chat and menus
+
+Common death notices for other players are counted separately from chat history. The client still receives those packets. This reduces local processing, preserves the profile's own death alerts and leaves menu packets and direct messages available. Commands, chat and menu interactions flush in order. A detected transport failure reconnects the affected profile and leaves delivery uncertain. Check the result before resending anything sensitive.
+
+The Bedrock monitor checks for outgoing batches that stop draining even when public messages continue. It can replace a stuck client. It also tracks repeated unanswered menu commands such as /shop and /ah without repeating them. An old maintenance message expires for command checks after 150 seconds. A fresh maintenance reply still pauses menu repair. A replacement connection cannot establish whether a previous command was accepted.
+
+After about 20 seconds without a reply, AutoFix can request the exact /settings menu once more. A second unanswered request can reconnect that profile. Open menus, a new unrelated action, maintenance, a server denial, Stop and a recent automatic reset suppress the retry. The controller never retries payments, free text or clicks. Only configured travel follows the separate home recovery policy.
+
+Command and home recovery in 4.13
+
+Refresh the dashboard after upgrading. Check the home on each affected profile
+in Accounts → Auto recovery & reconnect. Save /home 3 only if that is a
+valid direct destination for this specific account. A command such as /home
+may open a selector. Make that choice yourself. No buttons are clicked
+automatically. No profile is assigned a new home by the upgrade.
+
+The chat panel reports whether the bot is waiting for a reply, a menu or
+a teleport. Public messages do not prove an outgoing command worked.
+Repeated unanswered Bedrock home, warp or settings commands can cause a
+fresh connection for that profile. Command-triggered resets are limited to
+one in five minutes per running profile. A server may still reject a command.
+Read the reply and check the account's permissions if a problem continues.
+A different manual home cancels pending recovery. Entering the exact saved
+direct command restarts its verification. Stop cancels the run.
+
+Bedrock AutoFix in 4.13
+
+There is nothing to enable. Use the normal Start button.
+
+With 32 saved, Bedrock can fetch missing sections from advertised request-mode columns after 15 seconds of stable play even with the viewer closed. It observes the reported radius and limits background batches to 12 sections per half second. The outer 17–32 chunk band retains packed terrain near player height with a separate 24 MiB data budget. Background requests pause during pending home recovery or passive mode. An empty column alone does not trigger requests.
+
+On an unexplained disconnect, look at Last disconnect on
+the profile card for time since spawn, transport reason if available, last
+packet, time since traffic, received chunks and viewer sections requested.
+An explicit server kick keeps its own message.
+
+After two short silent connections, the next login requests at most eight
+chunks for this bot only. The saved distance remains unchanged. With recent
+incoming traffic it returns after 90 seconds, or after five minutes if the
+last attempt to restore it was followed by another short connection loss.
+Changing the slider manually also overrides this temporary limit.
+A failure linked in time to a viewer request can switch this bot to passive
+view for the run. Only terrain the server sends directly will be available.
+A manual Stop followed by Start resets the temporary state and run timer.
+Automatic reconnects and the other bots are independent.
+
+If the same error continues, copy the Last disconnect line and the nearby
+Bedrock AutoFix lines from Activity. Remove personal details. Do not share
+account data, chat history, auth tokens or your private backup.
+
+Player view up to 32 chunks
+
+The default selection is 16 chunks, a radius of 256 blocks. Near blocks use
+full geometry when possible. Select 32 chunks for up to 512 blocks.
+Distant terrain is sampled every 16 blocks at this range and every eight
+blocks at shorter wide ranges. Small features, caves and overhangs can be missed.
+The viewer now samples both floors and ceilings and can find lower ground
+under high Java farms. Bedrock keeps early chunks around a teleport target
+when the server announces it. Recognized missing textures can use a matching
+vanilla material. Alternative materials and previews are labelled.
+
+The column counter measures available columns in the selected square. At
+16 chunks this is 33 by 33 including the centre. Servers may send a circle
+or limit the distance. A received column can still have pending sections.
+The nearby percentage measures only the detailed grid. If an area remains
+empty, check the counts and the server radius before changing the profile.
+A wide view can temporarily request up to 32 chunks if the profile is set
+lower. The saved distance returns after the last wide view request expires,
+normally in 12 to 17 seconds. The server controls simulation distance.
+Bedrock connection protection still takes priority.
+
+Player view AutoFix in 4.13
+
+After upgrading, reload the dashboard tab to get the new viewer. Open Player
+view on a Java or Bedrock account. No AutoFix toggle or manual range change
+is needed. The viewer keeps your range selected, draws the nearest textured
+blocks first in a dense scene and expands again automatically. AutoFix may
+show fewer than 16 blocks even at the smallest setting. This affects only
+the picture. It never edits the saved distance, sends a command or
+restarts an online bot to fix the viewer.
+
+On a texture error, the viewer can show a temporary preview while retrying.
+On graphics failure it switches to CPU drawing for the open view. After a
+timeout, an old image is labelled Last frame. Closing the window cancels
+viewer requests. If the server has not sent any usable terrain, the picture
+can stay empty until data arrives.
+
+Check the focused viewer recovery and range tests anytime on the VPS.
+
+(cd ~/donut-manager && .runtime/node/bin/node --test tests/view-autofix.test.js tests/range49.test.js tests/terrain412.test.js)
+
+Player view controls
+
+Open an online Java or Bedrock card and press Player view. The first frame
+requests a radius of 16 blocks. Larger ranges fill in when they fit. Drag the
+picture to look around. Reset camera returns to the bot's direction.
+The first frame time is measured on your device. If you see Preview, the
+host is still preparing textures or the official download failed. The
+viewer retries. You can check the server cache in ~/donut-manager with
+
+ls -lh data/viewer-assets/
+
+The dashboard needs outbound HTTPS for the official Minecraft client
+archive on the first run. Its verified cache is reused across sessions.
+Bedrock uses mapped Java 1.21.11 vanilla assets. Custom pack textures,
+block-entity details and some animated or newer blocks may differ.
+The local benchmark uses generated blocks and PNGs. It has no live logins.
+
+For a live check, use one bot on a server you administer. Open /home, click
+a destination, confirm crouching from another client, and open /settings.
+Disconnect it from the server and check the countdown. Stop it during a
+retry to verify cancellation. Verify that only started profiles resume after
+a service restart during a maintenance window.
+
+Maintenance protection and timer settings
+
+In Account profiles open Auto recovery & reconnect. Save a direct command
+that already takes this account to its destination without a menu. Examples
+include /home farm and /home 3 if those names exist on your server. Use your
+actual home name or number. Do not add a second automatic command.
+The three layers turn on automatically for supported saved destinations.
+
+If the bot is already at random spawn, use Check home now after saving
+the command. Only press Mark AFK spot when you can confirm the bot is at
+the correct farm. Marking at random spawn would teach the wrong location.
+Clear mark or Clear learned spot removes an incorrect target. Check home
+now starts a fresh check without waiting for another disconnect.
+
+1. A bot settled at the farm can stay connected through a freeze. After a
+   disconnect, recovery starts even when the bot missed every announcement.
+   It checks whether the bot is already back before sending a command.
+2. The first normal attempt waits 23–30 seconds after spawn. Silent attempts
+   wait 30, 60 and 120 seconds, then 120 seconds repeatedly without a time
+   limit. Explicit maintenance replies normally schedule a 30-second wait.
+   Reopening can bring the next attempt forward to five seconds. A health
+   check repairs overdue timers. Four unanswered home attempts can trigger
+   a fresh client for that profile at most once every 15 minutes. Recovery
+   resumes after login. Cooldowns and open menus can delay a request.
+3. A known destination requires a return to the same dimension within about
+   two blocks. A wrong teleport or success text alone cannot satisfy this.
+   Without a reference the manager infers arrival from server feedback or
+   movement. After 30 seconds at an inferred landing, it can remember it
+   through a worker restart. This is an estimate. A manual mark takes
+   priority. A late random teleport can restart the check. Manual Stop or
+   a change of home clears the location for this run.
+
+If the command opens a selector, enter a direct destination instead. A
+missing home or an explicit permission error needs user attention. Watch
+the profile's status and countdown. Close an unrelated menu to let a
+pending check continue. Home retries alone cannot end server maintenance.
+
+Only /home, /homes or /warp with zero or one simple destination are eligible.
+A slash command that opens a selector still requires you to choose the item.
+The command watchdog never sends payments, clicks menus or replays chat.
+Clear the saved command to disable home recovery. Stop cancels the whole run.
+Online this run pauses on disconnect and continues after a successful spawn.
+A manual Stop followed by Start begins a new run. Total online is separate.
+
+9  |  Fresh install without restoring any accounts
+
+Use only on a new Ubuntu VPS after staging the release with section 3.
+
+cd "$HOME" && test ! -e donut-manager && cp -a dm413 donut-manager && cd donut-manager && bash install.sh
+
+Use section 8 to open the dashboard. Save your permitted server settings,
+configure the VPN slots, sign in and start your bots.
